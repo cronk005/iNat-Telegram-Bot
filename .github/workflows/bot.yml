@@ -2,7 +2,8 @@ name: iNaturalist Alert Bot
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    # Runs every 15 minutes, shifted off :00 to avoid GitHub's peak-load delays
+    - cron: "3,18,33,48 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -41,4 +42,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add last_id.txt ebird_seen.json || true
-          git diff --staged --quiet || git commit -m "Update seen sightings" && git push
+          if ! git diff --staged --quiet; then
+            git commit -m "Update seen sightings"
+            git push
+          fi
