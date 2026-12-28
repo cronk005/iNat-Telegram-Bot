@@ -20,6 +20,7 @@ TARGET_SPECIES = {
     "Burrowing Owl": 20030,
     "Northern Hawk Owl": 20312,
     "Snowy Owl": 19350,
+    "Short-eared Owl": 20315,
 }
 
 # Combines IDs into a comma-separated string for the API query
