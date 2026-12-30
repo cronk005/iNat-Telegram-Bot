@@ -17,18 +17,19 @@ CENTER_LNG = -93.148206
 # Target owl species: (iNaturalist taxon ID, max radius in MILES, or None for statewide)
 TARGET_SPECIES = {
     # Radius-limited owls
-    "Barred Owl": (19896, 30),
+    "Barred Owl": (19893, 30),
     "Great Horned Owl": (20044, 30),
 
     # Statewide owls (None = anywhere in MN)
-    "Eastern Screech Owl": (19797, None),
-    "Northern Saw-whet Owl": (20361, None),
-    "Boreal Owl": (20356, None),
-    "Great Gray Owl": (19838, None),
-    "Burrowing Owl": (20030, None),
-    "Northern Hawk Owl": (20312, None),
-    "Snowy Owl": (19350, None),
+    "Eastern Screech Owl": (19765, None),
+    "Northern Saw-whet Owl": (20356, None),
+    "Boreal Owl": (20359, None),
+    "Great Gray Owl": (19890, None),
+    "Burrowing Owl": (19975, None),
+    "Northern Hawk Owl": (20372, None),
+    "Snowy Owl": (144594, None),
     "Short-eared Owl": (20315, None),
+    "American Barn Owl": (1578502, None),
 }
 
 # Build helper lookups
