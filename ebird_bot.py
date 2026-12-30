@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import time
 import requests
@@ -11,19 +12,40 @@ EBIRD_API_KEY = os.environ["EBIRD_API_KEY"]
 REGION_CODE = "US-MN"  # Minnesota
 STATE_FILE = "ebird_seen.json"
 
-# Target owl species and their 6-letter eBird species codes
+# Your home / target coordinates (Example: Saint Paul, MN)
+CENTER_LAT = 44.939710
+CENTER_LNG = -93.148206
+
+# Target owl species: (eBird code, max radius in MILES, or None for statewide)
 TARGET_SPECIES = {
-    "Eastern Screech-Owl": "easowl1",
-    "Barred Owl": "brdowl",
-    "Northern Saw-whet Owl": "nswowl",
-    "Boreal Owl": "borowl",
-    "Great Gray Owl": "grgowl",
-    "Great Horned Owl": "grhowl",
-    "Burrowing Owl": "burowl",
-    "Northern Hawk Owl": "nohowl",
-    "Snowy Owl": "snoowl1",
-    "Short-eared Owl": "sheowl",
+    # Radius-limited owls
+    "Barred Owl": ("brdowl", 30),
+    "Great Horned Owl": ("grhowl", 30),
+
+    # Statewide owls (None = anywhere in MN)
+    "Eastern Screech-Owl": ("easowl1", None),
+    "Northern Saw-whet Owl": ("nswowl", None),
+    "Boreal Owl": ("borowl", None),
+    "Great Gray Owl": ("grgowl", None),
+    "Burrowing Owl": ("burowl", None),
+    "Northern Hawk Owl": ("nohowl", None),
+    "Snowy Owl": ("snoowl1", None),
+    "Short-eared Owl": ("sheowl", None),
 }
+
+
+def distance_miles(lat1, lng1, lat2, lng2):
+    """Calculate great-circle distance in miles using the Haversine formula."""
+    R = 3958.8  # Earth's radius in miles (use 6371.0 for kilometers)
+    dlat = math.radians(lat2 - lat1)
+    dlng = math.radians(lng2 - lng1)
+    a = (
+        math.sin(dlat / 2) ** 2
+        + math.cos(math.radians(lat1))
+        * math.cos(math.radians(lat2))
+        * math.sin(dlng / 2) ** 2
+    )
+    return 2 * R * math.asin(math.sqrt(a))
 
 
 def load_seen():
@@ -74,7 +96,7 @@ def check_ebird():
     new_alerts = 0
 
     try:
-        for common_name, sp_code in TARGET_SPECIES.items():
+        for common_name, (sp_code, max_miles) in TARGET_SPECIES.items():
             url = f"https://api.ebird.org/v2/data/obs/{REGION_CODE}/recent/{sp_code}"
             params = {"back": 2}  # Look back 2 days
 
@@ -83,31 +105,75 @@ def check_ebird():
                 print(f"Error fetching {common_name}: {resp.status_code}")
                 continue
 
+            # Group unseen observations by location ID for this species
+            grouped = {}
             for obs in resp.json():
-                # Unique key: checklist ID + species code
                 sub_id = obs.get("subId", "")
                 uid = f"{sub_id}_{sp_code}"
                 if uid in seen:
                     continue
 
-                if not first_run:
-                    loc = obs.get("locName", "Minnesota")
-                    obs_dt = obs.get("obsDt", "Unknown time")
-                    count = obs.get("howMany", "X")
-                    link = f"https://ebird.org/checklist/{sub_id}"
+                dist_str = ""
+                obs_lat = obs.get("lat")
+                obs_lng = obs.get("lng")
+                if obs_lat is not None and obs_lng is not None:
+                    dist = distance_miles(CENTER_LAT, CENTER_LNG, obs_lat, obs_lng)
+                    if max_miles is not None and dist > max_miles:
+                        # Outside radius: mark seen so we don't re-evaluate it later
+                        seen.add(uid)
+                        continue
+                    dist_str = f" ({dist:.1f} mi away)"
 
-                    msg = (
-                        f"🦅 <b>New eBird Owl Sighting (MN)!</b>\n"
-                        f"<b>Species:</b> {common_name} (Count: {count})\n"
-                        f"<b>Location:</b> {loc}\n"
-                        f"<b>Time:</b> {obs_dt}\n"
-                        f"<a href='{link}'>View Checklist</a>"
-                    )
+                # Fallback to locName if locId is missing
+                loc_id = obs.get("locId") or obs.get("locName", "unknown")
+                if loc_id not in grouped:
+                    grouped[loc_id] = {
+                        "loc": obs.get("locName", "Minnesota"),
+                        "dist_str": dist_str,
+                        "obs_list": [],
+                    }
+                grouped[loc_id]["obs_list"].append((uid, obs))
+
+            # Send one message per location
+            for loc_data in grouped.values():
+                obs_list = loc_data["obs_list"]
+
+                if not first_run:
+                    if len(obs_list) == 1:
+                        _, obs = obs_list[0]
+                        sub_id = obs.get("subId", "")
+                        obs_dt = obs.get("obsDt", "Unknown time")
+                        count = obs.get("howMany", "X")
+                        link = f"https://ebird.org/checklist/{sub_id}"
+
+                        msg = (
+                            f"🦅 <b>New eBird Owl Sighting (MN)!</b>\n"
+                            f"<b>Species:</b> {common_name} (Count: {count})\n"
+                            f"<b>Location:</b> {loc_data['loc']}{loc_data['dist_str']}\n"
+                            f"<b>Time:</b> {obs_dt}\n"
+                            f"<a href='{link}'>View Checklist</a>"
+                        )
+                    else:
+                        lines = [
+                            f"🦅 <b>{len(obs_list)} New Reports: {common_name}</b>",
+                            f"<b>Location:</b> {loc_data['loc']}{loc_data['dist_str']}",
+                        ]
+                        for _, obs in obs_list:
+                            sub_id = obs.get("subId", "")
+                            obs_dt = obs.get("obsDt", "Unknown time")
+                            count = obs.get("howMany", "X")
+                            link = f"https://ebird.org/checklist/{sub_id}"
+                            lines.append(
+                                f"• {obs_dt} (Count: {count}) — <a href='{link}'>Checklist</a>"
+                            )
+                        msg = "\n".join(lines)
+
                     send_telegram(msg)
                     new_alerts += 1
 
                 # Add to seen *after* sending so failed sends aren't permanently skipped
-                seen.add(uid)
+                for uid, _ in obs_list:
+                    seen.add(uid)
     finally:
         save_seen(seen)
 
