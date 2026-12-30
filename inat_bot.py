@@ -10,7 +10,7 @@ CHAT_ID = os.environ["CHAT_ID"]
 # Minnesota, USA
 PLACE_ID = 38
 
-# Your home / target coordinates (Example: Saint Paul, MN)
+# Your home / target coordinates (Saint Paul, MN)
 CENTER_LAT = 44.939710
 CENTER_LNG = -93.148206
 
@@ -134,6 +134,8 @@ def check_observations():
     resp.raise_for_status()
     results = resp.json().get("results", [])
 
+    print(f"iNaturalist returned {len(results)} observation(s) (last_id={last_id})")
+
     if not results:
         print("No new owl observations found.")
         return
@@ -148,8 +150,7 @@ def check_observations():
         print(f"First run: saved latest observation ID {max_seen_id}.")
         return
 
-    # Group observations by (species_name, normalized_place_guess)
-    grouped = {}
+    new_alerts = 0
     for obs in results:
         taxon_id = obs.get("taxon", {}).get("id")
         species = (
@@ -158,6 +159,7 @@ def check_observations():
             or "Unknown Owl"
         )
         max_miles = TAXON_RADIUS.get(taxon_id)
+        place = (obs.get("place_guess") or "Minnesota").strip()
 
         # Check distance if this species has a radius limit
         dist_str = ""
@@ -165,51 +167,22 @@ def check_observations():
         if obs_lat is not None and obs_lng is not None:
             dist = distance_miles(CENTER_LAT, CENTER_LNG, obs_lat, obs_lng)
             if max_miles is not None and dist > max_miles:
+                print(f"  -> SKIPPED (radius): {species} at {place} ({dist:.1f} mi > {max_miles} mi)")
                 continue
             dist_str = f" ({dist:.1f} mi away)"
         elif max_miles is not None:
-            # No coordinates (e.g., private location) — skip if species is radius-limited
+            print(f"  -> SKIPPED (no coords): {species} at {place}")
             continue
 
-        place = (obs.get("place_guess") or "Minnesota").strip()
-        group_key = (species, place.lower())
-
-        if group_key not in grouped:
-            grouped[group_key] = {
-                "species": species,
-                "place": place,
-                "dist_str": dist_str,
-                "obs_list": [],
-            }
-        grouped[group_key]["obs_list"].append(obs)
-
-    # Send one Telegram message per (species, location) group
-    new_alerts = 0
-    for data in grouped.values():
-        obs_list = data["obs_list"]
-
-        if len(obs_list) == 1:
-            obs = obs_list[0]
-            observer = obs.get("user", {}).get("login", "unknown")
-            link = obs.get("uri")
-            msg = (
-                f"🦉 <b>New Owl Observation in Minnesota!</b>\n"
-                f"<b>Species:</b> {data['species']}\n"
-                f"<b>Location:</b> {data['place']}{data['dist_str']}\n"
-                f"<b>Observer:</b> {observer}\n"
-                f"<a href='{link}'>View Observation</a>"
-            )
-        else:
-            lines = [
-                f"🦉 <b>{len(obs_list)} New Reports: {data['species']}</b>",
-                f"<b>Location:</b> {data['place']}{data['dist_str']}",
-            ]
-            for obs in obs_list:
-                observer = obs.get("user", {}).get("login", "unknown")
-                link = obs.get("uri")
-                lines.append(f"• @{observer} — <a href='{link}'>View Observation</a>")
-            msg = "\n".join(lines)
-
+        observer = obs.get("user", {}).get("login", "unknown")
+        link = obs.get("uri")
+        msg = (
+            f"🦉 <b>New Owl Observation in Minnesota!</b>\n"
+            f"<b>Species:</b> {species}\n"
+            f"<b>Location:</b> {place}{dist_str}\n"
+            f"<b>Observer:</b> {observer}\n"
+            f"<a href='{link}'>View Observation</a>"
+        )
         send_telegram(msg)
         new_alerts += 1
 
